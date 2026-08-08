@@ -68,6 +68,7 @@ it landed on, so a compromise is visible rather than silent.
 | `src/report.py` | annotated contact sheets |
 | `src/html_report.py` | browsable review page |
 | `src/label_tool.py` | correction tool; exports JSON for threshold fitting |
+| `src/prepare.py` | builds the sequence-id list, or an EXIF manifest for albums with no `scores.json` |
 | `src/measure.py` | classical sharpness and motion measurement |
 | `src/label.py`, `src/prompts.py` | VLM labelling harness (superseded, see below) |
 
@@ -76,6 +77,10 @@ it landed on, so a compromise is visible rather than silent.
 ```bash
 uv venv --python 3.12 && uv pip install -r requirements.txt
 
+# 1. which duplicate groups are worth processing (singletons cannot be ranked)
+python src/prepare.py ids --scores /path/to/scores.json --out ids.txt
+
+# 2. run the pipeline
 python src/pose.py   --scores /path/to/scores.json --ids-file ids.txt \
                      --out data/pose.json --crop-mode face --tag myalbum
 python src/peak.py   --pose data/pose.json --scores /path/to/scores.json \
@@ -87,8 +92,16 @@ python src/label_tool.py --labels data/peak.json --crops pose_crops/myalbum \
                      --dataset myalbum --title "Review" --out data/label.html
 ```
 
-Without a `scores.json`, pass a manifest of the same shape containing only `path` and run
-with `--crop-mode pose`; quality gating is then unavailable.
+Without a `scores.json`, build a manifest of the same shape from EXIF capture times and
+run with `--crop-mode pose`; quality gating is then unavailable.
+
+```bash
+python src/prepare.py manifest --images /path/to/album --out manifest.json --ids ids.txt
+python src/pose.py --scores manifest.json --ids-file ids.txt --out data/pose.json \
+                   --crop-mode pose --tag myalbum
+```
+
+`docs/pipeline.html` is a standalone diagram of the flow and the decision ladder.
 
 ## Status and limits
 

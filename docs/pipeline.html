@@ -1,0 +1,388 @@
+<title>Peak Moment Pipeline</title>
+<style>
+  :root {
+    --ground: #FAF9F6;
+    --raised: #F2F0EB;
+    --fg: #17161B;
+    --muted: #6B6862;
+    --hair: #DDD9D1;
+    --ext: #55677A;          /* the existing culling pipeline */
+    --a: #2C7F4F;            /* ballistic apex */
+    --b: #9A6114;            /* moment of contact */
+    --c: #1D6699;            /* maximal extension */
+    --none: #86827B;
+    --serif: "New York", Georgia, "Iowan Old Style", serif;
+    --sans: system-ui, -apple-system, "Segoe UI", sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, "Cascadia Mono", monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --ground: #131317; --raised: #1B1B21; --fg: #E9E7E2; --muted: #9A968E;
+      --hair: #2E2E36; --ext: #93A7BC; --a: #58C482; --b: #DFA548;
+      --c: #62ACE4; --none: #8B877F;
+    }
+  }
+  :root[data-theme="dark"] {
+    --ground: #131317; --raised: #1B1B21; --fg: #E9E7E2; --muted: #9A968E;
+    --hair: #2E2E36; --ext: #93A7BC; --a: #58C482; --b: #DFA548;
+    --c: #62ACE4; --none: #8B877F;
+  }
+  :root[data-theme="light"] {
+    --ground: #FAF9F6; --raised: #F2F0EB; --fg: #17161B; --muted: #6B6862;
+    --hair: #DDD9D1; --ext: #55677A; --a: #2C7F4F; --b: #9A6114;
+    --c: #1D6699; --none: #86827B;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--ground); color: var(--fg);
+    font-family: var(--sans); font-size: 16px; line-height: 1.6;
+    -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 980px; margin: 0 auto; padding: 56px 28px 96px; }
+  .prose { max-width: 68ch; }
+
+  .eyebrow {
+    font-family: var(--mono); font-size: 11.5px; letter-spacing: .11em;
+    text-transform: uppercase; color: var(--muted); margin: 0 0 14px;
+  }
+  h1 {
+    font-family: var(--serif); font-weight: 600; font-size: clamp(30px, 4.4vw, 43px);
+    line-height: 1.12; letter-spacing: -.015em; margin: 0 0 16px; text-wrap: balance;
+  }
+  h2 {
+    font-family: var(--serif); font-weight: 600; font-size: 24px; letter-spacing: -.01em;
+    margin: 0 0 6px; text-wrap: balance;
+  }
+  .lede { font-size: 18.5px; color: var(--muted); margin: 0; text-wrap: pretty; }
+  p { margin: 0 0 16px; text-wrap: pretty; }
+
+  section { margin-top: 60px; }
+  .sechead { display: flex; flex-direction: column; gap: 2px; margin-bottom: 24px; }
+  .sechead .note { color: var(--muted); font-size: 15px; }
+
+  figure { margin: 0; }
+  .figframe {
+    background: var(--raised); border: 1px solid var(--hair); border-radius: 12px;
+    padding: 22px 20px 16px; overflow-x: auto;
+  }
+  svg { display: block; width: 100%; height: auto; min-width: 660px; }
+  figcaption {
+    font-size: 13.5px; color: var(--muted); margin-top: 12px; max-width: 66ch;
+  }
+
+  code, .m { font-family: var(--mono); font-size: .875em; }
+  .m { color: var(--muted); }
+
+  table { border-collapse: collapse; width: 100%; font-size: 14.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--hair); }
+  th {
+    font-family: var(--mono); font-weight: 500; font-size: 11.5px;
+    letter-spacing: .07em; text-transform: uppercase; color: var(--muted);
+  }
+  td.num { font-variant-numeric: tabular-nums; text-align: right; }
+  tbody tr:last-child td { border-bottom: none; }
+  .tablewrap { border: 1px solid var(--hair); border-radius: 12px; overflow: hidden; }
+
+  ol.ladder { counter-reset: step; list-style: none; margin: 0; padding: 0; }
+  ol.ladder li {
+    counter-increment: step; position: relative; padding: 12px 0 12px 46px;
+    border-bottom: 1px solid var(--hair);
+  }
+  ol.ladder li:last-child { border-bottom: none; }
+  ol.ladder li::before {
+    content: counter(step); position: absolute; left: 0; top: 12px;
+    font-family: var(--mono); font-size: 12px; color: var(--muted);
+    border: 1px solid var(--hair); border-radius: 50%;
+    width: 26px; height: 26px; display: grid; place-items: center;
+  }
+  .tag {
+    font-family: var(--mono); font-size: 11px; font-weight: 600; letter-spacing: .05em;
+    border: 1px solid currentColor; border-radius: 4px; padding: 1px 6px;
+    white-space: nowrap;
+  }
+  .tA { color: var(--a); } .tB { color: var(--b); }
+  .tC { color: var(--c); } .tN { color: var(--none); }
+
+  .caveat {
+    border-left: 2px solid var(--ext); padding: 2px 0 2px 18px;
+    color: var(--muted); font-size: 15px; max-width: 66ch;
+  }
+  .caveat strong { color: var(--fg); font-weight: 600; }
+</style>
+
+<div class="wrap">
+
+  <p class="eyebrow">Peak moment detection &middot; current build</p>
+  <h1>How a burst becomes one picked frame</h1>
+  <p class="lede prose">
+    Two independent paths. Kinematics decide <em>where the peak is</em>; the existing
+    culling models decide <em>which frames are usable</em>. They meet only at the end.
+  </p>
+
+  <section>
+    <div class="sechead">
+      <h2>The pipeline</h2>
+      <span class="note">Every stage runs locally. Nothing calls out to a hosted model.</span>
+    </div>
+
+    <figure>
+      <div class="figframe">
+        <svg viewBox="0 0 900 588" role="img"
+             aria-label="Flow diagram: burst frames are cropped to the subject, tracked for pose and ball, converted to kinematic features and a peak score curve. Separately, the existing culling pipeline supplies face boxes to the crop stage and blur and face quality directly to the final gate, bypassing the peak score entirely.">
+          <defs>
+            <marker id="ah" viewBox="0 0 10 10" refX="9" refY="5"
+                    markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+            </marker>
+            <marker id="ahx" viewBox="0 0 10 10" refX="9" refY="5"
+                    markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="var(--ext)"/>
+            </marker>
+          </defs>
+
+          <!-- lane captions -->
+          <text x="150" y="20" font-family="ui-monospace,Menlo,monospace" font-size="11"
+                letter-spacing="1.4" fill="currentColor" opacity=".55">IMAGE PATH</text>
+          <text x="850" y="20" font-family="ui-monospace,Menlo,monospace" font-size="11"
+                letter-spacing="1.4" fill="var(--ext)" text-anchor="end">YOUR CULLING PIPELINE</text>
+
+          <!-- LEFT LANE -->
+          <g stroke="currentColor" fill="none">
+            <rect x="150" y="32" width="300" height="56" rx="8" opacity=".35"/>
+            <rect x="150" y="128" width="300" height="56" rx="8" opacity=".35"/>
+            <rect x="150" y="224" width="300" height="56" rx="8" opacity=".35"/>
+            <rect x="150" y="320" width="300" height="56" rx="8" opacity=".35"/>
+            <rect x="150" y="416" width="300" height="56" rx="8" opacity=".35"/>
+          </g>
+          <g font-family="system-ui,sans-serif" fill="currentColor">
+            <text x="166" y="54" font-size="13.5" font-weight="600">Burst frames</text>
+            <text x="166" y="72" font-size="11.5" opacity=".62">n JPEGs &middot; 6048 × 4032</text>
+
+            <text x="166" y="150" font-size="13.5" font-weight="600">Subject crop</text>
+            <text x="166" y="168" font-size="11.5" opacity=".62">one shared box per burst &middot; 4–10× closer</text>
+
+            <text x="166" y="246" font-size="13.5" font-weight="600">Pose + ball, tracked</text>
+            <text x="166" y="264" font-size="11.5" opacity=".62">yolo11n-pose &middot; ByteTrack &middot; one identity</text>
+
+            <text x="166" y="342" font-size="13.5" font-weight="600">Kinematics</text>
+            <text x="166" y="360" font-size="11.5" opacity=".62">hip-centred, torso-scaled &rarr; pan-invariant</text>
+
+            <text x="166" y="438" font-size="13.5" font-weight="600">Peak type + score curve</text>
+            <text x="166" y="456" font-size="11.5" opacity=".62">one value per frame</text>
+          </g>
+
+          <!-- left lane arrows -->
+          <g stroke="currentColor" stroke-width="1.4" marker-end="url(#ah)" opacity=".75">
+            <line x1="300" y1="88" x2="300" y2="126"/>
+            <line x1="300" y1="184" x2="300" y2="222"/>
+            <line x1="300" y1="280" x2="300" y2="318"/>
+            <line x1="300" y1="376" x2="300" y2="414"/>
+            <line x1="300" y1="472" x2="300" y2="508"/>
+          </g>
+
+          <!-- RIGHT LANE -->
+          <g stroke="var(--ext)" fill="none">
+            <rect x="600" y="32" width="250" height="56" rx="8" opacity=".55"/>
+            <rect x="600" y="128" width="250" height="56" rx="8" opacity=".55"/>
+          </g>
+          <g font-family="system-ui,sans-serif" fill="var(--ext)">
+            <text x="616" y="54" font-size="13.5" font-weight="600">scores.json</text>
+            <text x="616" y="72" font-size="11.5" opacity=".8">dupe groups = the bursts</text>
+
+            <text x="616" y="150" font-size="13.5" font-weight="600">Dedicated models</text>
+            <text x="616" y="168" font-size="11.5" opacity=".8">face box &middot; is_blur &middot; face blur class</text>
+          </g>
+          <line x1="725" y1="88" x2="725" y2="126" stroke="var(--ext)" stroke-width="1.4"
+                marker-end="url(#ahx)" opacity=".8"/>
+
+          <!-- cross-over: face boxes locate the subject -->
+          <path d="M600,150 L470,150" stroke="var(--ext)" stroke-width="1.4" fill="none"
+                marker-end="url(#ahx)" opacity=".85"/>
+          <text x="535" y="141" font-family="ui-monospace,Menlo,monospace" font-size="10.5"
+                fill="var(--ext)" text-anchor="middle">face boxes</text>
+
+          <!-- bypass: quality skips the peak score entirely -->
+          <path d="M725,184 L725,508" stroke="var(--ext)" stroke-width="1.4" fill="none"
+                stroke-dasharray="5 4" marker-end="url(#ahx)" opacity=".85"/>
+          <text x="737" y="330" font-family="ui-monospace,Menlo,monospace" font-size="10.5"
+                fill="var(--ext)">quality — bypasses</text>
+          <text x="737" y="345" font-family="ui-monospace,Menlo,monospace" font-size="10.5"
+                fill="var(--ext)">the peak score</text>
+
+          <!-- MERGE -->
+          <rect x="180" y="510" width="545" height="58" rx="8" fill="none"
+                stroke="currentColor" stroke-width="1.6"/>
+          <text x="200" y="533" font-family="system-ui,sans-serif" font-size="13.5"
+                font-weight="600" fill="currentColor">Gate, then prefer</text>
+          <text x="200" y="551" font-family="system-ui,sans-serif" font-size="11.5"
+                fill="currentColor" opacity=".62">
+            drop unusable frames, rank what is left &rarr; one picked frame + target curve
+          </text>
+        </svg>
+      </div>
+      <figcaption>
+        The dashed line is the point: blur and face quality never touch the peak score.
+        They only remove frames and break ties at the end, so a soft frame can still be
+        recognised as the kinematic peak — it just will not be the one handed over.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sechead">
+      <h2>Which peak, and why order matters</h2>
+      <span class="note">
+        Each detector fires on almost any sequence, so they are tried in a fixed order
+        with evidence thresholds rather than letting the loudest win.
+      </span>
+    </div>
+
+    <figure>
+      <div class="figframe">
+        <svg viewBox="0 0 760 452" role="img"
+             aria-label="Decision ladder: tests are applied in order. Low motion yields no peak. Feet rising more than 0.55 torso lengths yields a ballistic apex. Ball within 0.55 torso lengths of a hand or foot yields moment of contact. Fewer than three frames yields no peak. Extension z-score above 1.0 yields maximal extension. Stillness z-score above 1.0 yields apex. Otherwise no peak.">
+          <defs>
+            <marker id="ah2" viewBox="0 0 10 10" refX="9" refY="5"
+                    markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+              <path d="M0,0 L10,5 L0,10 z" fill="currentColor"/>
+            </marker>
+          </defs>
+
+          <line x1="26" y1="26" x2="26" y2="416" stroke="currentColor"
+                stroke-width="1.3" opacity=".3"/>
+
+          <g font-family="ui-monospace,Menlo,monospace" font-size="12.5" fill="currentColor">
+            <text x="44" y="34">mean pose change &lt; 0.12</text>
+            <text x="44" y="96">feet rise &gt; 0.55 torso</text>
+            <text x="44" y="158">ball &lt; 0.55 torso from hand / foot</text>
+            <text x="44" y="220">fewer than 3 frames</text>
+            <text x="44" y="282">extension z &gt; 1.0</text>
+            <text x="44" y="344">stillness z &gt; 1.0</text>
+            <text x="44" y="406">otherwise</text>
+          </g>
+
+          <g font-family="system-ui,sans-serif" font-size="10.5" fill="currentColor" opacity=".55">
+            <text x="44" y="50">nothing is happening in this burst</text>
+            <text x="44" y="112">off the ground — tested before contact</text>
+            <text x="44" y="174">on the ball</text>
+            <text x="44" y="236">no turning point is defined without neighbours</text>
+            <text x="44" y="298">limbs at their furthest reach</text>
+            <text x="44" y="360">momentarily still</text>
+            <text x="44" y="422">no detector cleared its threshold</text>
+          </g>
+
+          <g stroke="currentColor" stroke-width="1.2" marker-end="url(#ah2)" opacity=".5">
+            <line x1="470" y1="30" x2="556" y2="30"/>
+            <line x1="470" y1="92" x2="556" y2="92"/>
+            <line x1="470" y1="154" x2="556" y2="154"/>
+            <line x1="470" y1="216" x2="556" y2="216"/>
+            <line x1="470" y1="278" x2="556" y2="278"/>
+            <line x1="470" y1="340" x2="556" y2="340"/>
+            <line x1="470" y1="402" x2="556" y2="402"/>
+          </g>
+
+          <g font-family="ui-monospace,Menlo,monospace" font-size="12" font-weight="600">
+            <g fill="none" stroke-width="1.3">
+              <rect x="562" y="16" width="170" height="28" rx="5" stroke="var(--none)"/>
+              <rect x="562" y="78" width="170" height="28" rx="5" stroke="var(--a)"/>
+              <rect x="562" y="140" width="170" height="28" rx="5" stroke="var(--b)"/>
+              <rect x="562" y="202" width="170" height="28" rx="5" stroke="var(--none)"/>
+              <rect x="562" y="264" width="170" height="28" rx="5" stroke="var(--c)"/>
+              <rect x="562" y="326" width="170" height="28" rx="5" stroke="var(--a)"/>
+              <rect x="562" y="388" width="170" height="28" rx="5" stroke="var(--none)"/>
+            </g>
+            <text x="578" y="35" fill="var(--none)">none</text>
+            <text x="578" y="97" fill="var(--a)">A · apex</text>
+            <text x="578" y="159" fill="var(--b)">B · contact</text>
+            <text x="578" y="221" fill="var(--none)">none</text>
+            <text x="578" y="283" fill="var(--c)">C · extension</text>
+            <text x="578" y="345" fill="var(--a)">A · apex</text>
+            <text x="578" y="407" fill="var(--none)">none</text>
+          </g>
+        </svg>
+      </div>
+      <figcaption>
+        Airborne is tested before contact deliberately. A basketball sits within a hand's
+        reach on every dribble frame, so contact-first would swallow every dunk and pick
+        an arbitrary dribble instead.
+      </figcaption>
+    </figure>
+  </section>
+
+  <section>
+    <div class="sechead">
+      <h2>Choosing the frame</h2>
+      <span class="note">
+        The peak score says where in the burst to look. These decide which frame is
+        actually handed over.
+      </span>
+    </div>
+
+    <ol class="ladder prose">
+      <li>
+        <strong>Drop the unusable.</strong> Frames flagged <code>is_blur</code>, or where the
+        tracked subject's own face is not visible. Relaxes twice — face-visible, then
+        sharp-only, then everything — so no burst is ever left with zero candidates.
+      </li>
+      <li>
+        <strong>Prefer a sharp face.</strong> From the dedicated blur model, as a ranking
+        key rather than a filter. As a hard gate it rejected 27% of frames and every frame
+        of 44 bursts.
+      </li>
+      <li>
+        <strong>Prefer the ball in contact.</strong> Applied to all peak types, not just
+        contact. Sharpness outranks it: a soft subject is not a keeper, a missing ball is
+        only a weaker one.
+      </li>
+      <li>
+        <strong>Then the kinematic score.</strong> Orders whatever survives the above.
+      </li>
+    </ol>
+  </section>
+
+  <section>
+    <div class="sechead">
+      <h2>Where it stands</h2>
+      <span class="note">Same pipeline, same thresholds, both sports.</span>
+    </div>
+    <div class="tablewrap">
+      <table>
+        <thead>
+          <tr>
+            <th>&nbsp;</th>
+            <th class="num">Football</th>
+            <th class="num">Basketball</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr><td>Bursts / frames</td><td class="num">373 / 1,639</td><td class="num">322 / 1,312</td></tr>
+          <tr><td><span class="tag tA">A</span> ballistic apex</td><td class="num">18</td><td class="num">27</td></tr>
+          <tr><td><span class="tag tB">B</span> moment of contact</td><td class="num">53</td><td class="num">102</td></tr>
+          <tr><td><span class="tag tC">C</span> maximal extension</td><td class="num">96</td><td class="num">81</td></tr>
+          <tr><td><span class="tag tN">—</span> no peak claimed</td><td class="num">206</td><td class="num">112</td></tr>
+          <tr><td>Pick shows the subject's face</td><td class="num">95%</td><td class="num">95%</td></tr>
+          <tr><td>Pick has a sharp face</td><td class="num">247</td><td class="num">240</td></tr>
+          <tr><td>Pick is on the ball, where possible</td><td class="num">64 / 81</td><td class="num">97 / 119</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section>
+    <div class="sechead">
+      <h2>What this does not yet do</h2>
+    </div>
+    <p class="caveat">
+      <strong>Every threshold on this page was set by inspection, not fitted to labels.</strong>
+      The pipeline finds extrema <em>within</em> a burst, and every burst has extrema — so
+      it will confidently pick a frame from a sequence containing no peak at all. Of the
+      three highest-confidence basketball picks checked by eye, all three were wrong:
+      contact fired on ordinary dribbling, extension on a defensive stance. Deciding
+      whether a burst contains a noteworthy play is a semantic judgement that neither the
+      kinematics nor the local VLM currently provide. Treat the picks as proposals to
+      verify.
+    </p>
+  </section>
+
+</div>
