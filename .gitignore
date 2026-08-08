@@ -1,0 +1,13 @@
+# Client imagery, derived crops, contact sheets and generated reports.
+# These are photographs of identifiable athletes from customer albums and must not
+# leave the machine. Everything under data/ is reproducible from the source albums.
+data/
+
+# Model weights, all downloaded on first run by ultralytics.
+*.pt
+
+# Environment
+.venv/
+__pycache__/
+*.pyc
+.DS_Store

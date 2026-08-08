@@ -1,0 +1,8 @@
+numpy
+opencv-python-headless
+pillow
+ultralytics
+lap
+
+# only needed for the superseded VLM labelling harness in src/label.py
+# mlx-vlm
